@@ -1,7 +1,6 @@
 """Local browser UI for HigherGov downloads. Run: python highergov_web.py."""
 import configparser
-import importlib.util
-import queue
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -83,6 +82,8 @@ def start_job(action, bid_id, preview_id=None):
                     raise ValueError('Preview expired or bid mismatch. Search again.')
                 folder, manifest = client.download(bid_id, data['opportunity'], data['documents'])
                 result = {'folder': str(folder), 'manifest': manifest}
+                with lock:
+                    data['download'] = result
             with lock:
                 job['result'] = result
                 job['state'] = 'done'
@@ -137,43 +138,12 @@ def job_status(job_id):
         return jsonify(job)
  
  
-def credentials_from_pwd(credentials_file):
-    """Load the Odoo API key from the user's existing Windows pwd.py module.
- 
-    The module is loaded from an explicit path, so the user does not need to
-    copy pwd.py into this application or modify sys.path. The API key remains
-    on the Flask server and is never returned to the browser.
-    """
-    path = Path(credentials_file).expanduser()
-    if not path.is_file():
-        raise FileNotFoundError('Odoo credentials file does not exist: ' + str(path))
-    spec = importlib.util.spec_from_file_location('_odoogov_credentials', str(path))
-    if spec is None or spec.loader is None:
-        raise ValueError('Unable to load the configured Odoo pwd.py file')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)  # Calls win32cred.CredRead inside existing pwd.py
-    key = getattr(module, 'password', '')
-    username = getattr(module, 'user', '')
-    if not isinstance(key, str) or not key.strip():
-        raise ValueError('pwd.py must expose a non-empty string named password')
-    return key.strip(), str(username).strip()
- 
- 
 def odoo_settings():
-    """Load Odoo settings; prefer the Windows-backed pwd.py credential source."""
+    """Load Odoo settings and the API key from the server environment."""
     config = configparser.ConfigParser(interpolation=None)
     config.read(HERE / 'config.ini', encoding='utf-8')
-    credentials_file = config.get('odoo', 'credentials_file', fallback='').strip().strip('"').strip("'")
     username = config.get('odoo', 'username', fallback='').strip()
-    api_key = ''
-    if credentials_file:
-        api_key, file_username = credentials_from_pwd(credentials_file)
-        # For XML-RPC, username may come from pwd.py, or from config.ini.
-        username = username or file_username
-    else:
-        # Backward compatibility with the earlier integration; a local Windows
-        # credential is preferred so a secret isn't written to config.ini.
-        api_key = config.get('odoo', 'api_key', fallback='').strip().strip('"').strip("'")
+    api_key = os.environ.get('ODOO_API_KEY', '').strip()
     return {
         'url': config.get('odoo', 'url', fallback='').strip(),
         'database': config.get('odoo', 'database', fallback='').strip(),
@@ -209,11 +179,27 @@ def create_odoo_opportunity():
         client = OdooClient(**settings)
         # Prevent two simultaneous button clicks from creating duplicates locally.
         with odoo_create_lock:
-            result = client.create_or_find(source['bid_id'], source['opportunity'],
-                                           source.get('documents') or [])
+            download = source.get('download')
+            if download is None:
+                highergov = create_client()
+                folder, manifest = highergov.download(source['bid_id'], source['opportunity'], source.get('documents'))
+                download = {'folder': str(folder), 'manifest': manifest}
+                with lock:
+                    source['download'] = download
+            result = client.create_or_find(source['bid_id'], source['opportunity'], source.get('documents') or [])
+            folder = Path(download['folder'])
+            file_paths = [folder / document['file']
+                          for document in download['manifest']['downloaded']]
+            result['attachment_count'] = 0
+            result['attachment_error'] = ''
+            try:
+                result['attachment_count'] = len(client.attach_documents(result['id'], file_paths))
+            except Exception as exc:
+                result['attachment_error'] = str(exc).replace(settings.get('api_key', ''), '[REDACTED]') if settings.get('api_key') else str(exc)
+            result['download_failures'] = download['manifest']['failed']
         return jsonify(result)
     except Exception as exc:
-        # Never re-import pwd.py merely to format an error. Redact any known key.
+        # Redact any known key from errors returned to the browser.
         message = str(exc)
         key = settings.get('api_key', '') if settings else ''
         if key:

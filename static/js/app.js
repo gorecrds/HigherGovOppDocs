@@ -175,7 +175,7 @@ $('createOdoo').onclick = async () => {
     if (!previewId || !odooReady || createdOdooId) return;
     if (!window.confirm('Create an Odoo CRM opportunity from this HigherGov bid?')) return;
     setBusy(true);
-    $('odooStatus').textContent = 'Creating opportunity in Odoo...';
+    $('odooStatus').textContent = 'Downloading documents and creating opportunity in Odoo...';
     $('odooLink').replaceChildren();
     try {
         const result = await request('/api/odoo/create', {preview_id: previewId});
@@ -183,6 +183,14 @@ $('createOdoo').onclick = async () => {
         $('odooStatus').textContent = result.already_exists
             ? `Already in Odoo (opportunity #${result.id}); no duplicate created.`
             : `Created Odoo opportunity #${result.id}.`;
+        if (result.attachment_error) {
+            $('odooStatus').textContent += ` Could not post documents: ${result.attachment_error}`;
+        } else {
+            $('odooStatus').textContent += ` Posted ${result.attachment_count} document(s) in the chatter.`;
+        }
+        if (result.download_failures.length) {
+            $('odooStatus').textContent += ` ${result.download_failures.length} document(s) could not be downloaded.`;
+        }
         const link = document.createElement('a');
         link.textContent = 'Open Opportunity in Odoo ↗';
         link.href = result.url;

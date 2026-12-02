@@ -5,7 +5,6 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -126,12 +125,7 @@ class HigherGovClient:
         page = 1
         
         while True:
-            response = self.session.get(
-                f'{BASE_URL}/{endpoint}/',
-                params={'api_key': self.api_key, 'page_number': page,
-                        'page_size': 100, **filters},
-                timeout=45,
-            )
+            response = self.session.get(f'{BASE_URL}/{endpoint}/', params={'api_key': self.api_key, 'page_number': page, 'page_size': 100, **filters}, timeout=45,)
             response.raise_for_status()
             data = response.json()
             if not isinstance(data, dict) or not isinstance(data.get('results'), list):
@@ -156,9 +150,7 @@ class HigherGovClient:
                 done = len(batch) < 100
             if done:
                 if total_count is not None and len(result) != int(total_count):
-                    raise RuntimeError(
-                        f'Incomplete {endpoint} results: expected {total_count}, received {len(result)}'
-                    )
+                    raise RuntimeError(f'Incomplete {endpoint} results: expected {total_count}, received {len(result)}')
                 return result
             page += 1
             if page > 1000:
@@ -192,12 +184,7 @@ class HigherGovClient:
             if link['source_type']:
                 filters['source_type'] = link['source_type']
             for page in range(1, 4):
-                response = self.session.get(
-                    f'{BASE_URL}/opportunity/',
-                    params={'api_key': self.api_key, 'page_number': page,
-                            'page_size': 100, **filters},
-                    timeout=45,
-                )
+                response = self.session.get(f'{BASE_URL}/opportunity/', params={'api_key': self.api_key, 'page_number': page, 'page_size': 100, **filters}, timeout=45,)
                 response.raise_for_status()
                 data = response.json()
                 batch = data.get('results') if isinstance(data, dict) else None
@@ -207,15 +194,10 @@ class HigherGovClient:
                        if isinstance(r, dict) and r.get('source_id')
                        and normalize_highergov_path(r.get('path', '')) == link['path']}
                 if len(ids) > 1:
-                    raise ValueError('The link matched more than one bid ID; '
-                                     'please enter the bid ID instead.')
+                    raise ValueError('The link matched more than one bid ID; ' 'please enter the bid ID instead.')
                 if ids:
                     bid_id = ids.pop()
-                    matched_record = next(
-                        r for r in batch
-                        if str(r.get('source_id')) == bid_id
-                        and normalize_highergov_path(r.get('path', '')) == link['path']
-                    )
+                    matched_record = next(r for r in batch if str(r.get('source_id')) == bid_id and normalize_highergov_path(r.get('path', '')) == link['path'])
                     opp_key = matched_record.get('opp_key')
 
                     if not opp_key:
@@ -227,8 +209,7 @@ class HigherGovClient:
                 if len(batch) < 100:
                     break
                 time.sleep(0.15)
-        raise ValueError('Could not find this HigherGov link through the API. '
-                         'Please enter the bid ID instead.')
+        raise ValueError('Could not find this HigherGov link through the API. ' 'Please enter the bid ID instead.')
  
     def preview(self, bid_id):
         """
@@ -269,40 +250,22 @@ class HigherGovClient:
         ]
  
         if not matches:
-            raise ValueError(
-                f'No opportunity found for {bid_id}.'
-            )
+            raise ValueError(f'No opportunity found for {bid_id}.')
  
         # Always select the most recently captured version.
-        opportunity = max(
-            matches,
-            key=lambda record: (
-                str(record.get('captured_date') or ''),
-                str(record.get('version_key') or '')
-            )
-        )
+        opportunity = max(matches, key=lambda record: (str(record.get('captured_date') or ''), str(record.get('version_key') or '')))
  
-        self.notify(
-            f'Found {len(matches)} version(s) for {bid_id}'
-        )
+        self.notify(f'Found {len(matches)} version(s) for {bid_id}')
  
-        self.notify(
-            f'Selected version: {opportunity.get("version_key")}'
-        )
+        self.notify(f'Selected version: {opportunity.get("version_key")}')
  
-        self.notify(
-            f'Captured date: {opportunity.get("captured_date")}'
-        )
+        self.notify(f'Captured date: {opportunity.get("captured_date")}')
  
         # Get the relationship used to retrieve attachments.
         relation_key = opportunity.get('document_path')
  
         if not isinstance(relation_key, str) or not relation_key.strip():
-            raise ValueError(
-                'The latest opportunity has no document_path. '
-                'Cannot verify attachments; download is blocked '
-                'until the document relationship is resolved.'
-            )
+            raise ValueError('The latest opportunity has no document_path. ' 'Cannot verify attachments; download is blocked ' 'until the document relationship is resolved.')
  
         # Extract the related_key from the document_path URL.
         parsed_url = urlparse(relation_key.strip())
@@ -311,16 +274,11 @@ class HigherGovClient:
         related_key = query_params.get('related_key', [None])[0]
  
         if not related_key:
-            raise ValueError(
-                'Could not extract related_key from document_path.'
-            )
+            raise ValueError('Could not extract related_key from document_path.')
  
         self.notify('Retrieving related documents')
  
-        documents = self.pages(
-            'document',
-            {'related_key': related_key}
-        )
+        documents = self.pages('document', {'related_key': related_key})
  
         self.notify(f'Found {len(documents)} document records')
  

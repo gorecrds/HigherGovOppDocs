@@ -19,12 +19,12 @@ def step(label):
 
 
 def main():
-    step('1. Load settings (config.ini + pwd.py)')
+    step('1. Load settings (config.ini + ODOO_API_KEY environment variable)')
     try:
         s = odoo_settings()
     except Exception as exc:
         print(f'FAIL: {type(exc).__name__}: {exc}')
-        print('-> Check [odoo] credentials_file path, and that pywin32 is installed in THIS Python.')
+        print('-> Check config.ini and the ODOO_API_KEY environment variable.')
         return
     key = s['api_key']
 
@@ -96,7 +96,7 @@ def check_json2(url, s, clean):
     print('HTTP', code, clean(payload)[:400])
     if code == 401:
         print('FAIL: key rejected. Regenerate an API key in Odoo (Preferences > Account Security) '
-              'and update the Windows credential pwd.py reads.')
+              'and set ODOO_API_KEY before starting the application.')
         return
     if code == 404:
         print('FAIL: /json/2 not found — server is not Odoo 19+, or the URL/database is wrong.')
